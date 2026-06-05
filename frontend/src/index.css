@@ -1,0 +1,13 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body,
+  #root {
+    background-color: theme("colors.pebble");
+    color: theme("colors.ink");
+    @apply font-sans antialiased;
+  }
+}

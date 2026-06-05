@@ -1,0 +1,67 @@
+version: "3.9"
+
+# Production — worker + beat + flower
+# Usage: docker compose -f docker/docker-compose.yml -f docker/docker-compose.prod.yml up -d
+
+services:
+  postgres:
+    restart: always
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-leads_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-leads_pass}
+      POSTGRES_DB: ${POSTGRES_DB:-leads_db}
+
+  redis:
+    restart: always
+
+  worker:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: always
+    command: celery -A tasks.celery_app worker --loglevel=info --concurrency=4 -Q default
+    env_file: ../.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ../:/app
+    healthcheck:
+      test: ["CMD", "celery", "-A", "tasks.celery_app", "inspect", "ping", "-d", "celery@$$HOSTNAME"]
+      interval: 60s
+      timeout: 30s
+      retries: 3
+
+  beat:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: always
+    command: celery -A tasks.celery_app beat --loglevel=info --scheduler celery.beat:PersistentScheduler
+    env_file: ../.env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ../:/app
+      - beat_schedule:/app/celerybeat-schedule
+
+  flower:
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+    restart: unless-stopped
+    command: celery -A tasks.celery_app flower --port=5555 --basic-auth=admin:${FLOWER_PASSWORD:-admin}
+    env_file: ../.env
+    ports:
+      - "5555:5555"
+    depends_on:
+      - redis
+      - worker
+
+volumes:
+  beat_schedule:
